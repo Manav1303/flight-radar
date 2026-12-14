@@ -1,4 +1,5 @@
-from datetime import date
+
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.database.client import get_supabase_client
@@ -10,25 +11,35 @@ def consume_quota(
     request_limit: int | None = None,
     estimated_cost: Decimal = Decimal("0"),
 ) -> bool:
-    """
-    Atomically reserve one API request in Supabase.
+    """Atomically reserve one provider API request."""
 
-    Returns True if quota is available and consumed.
-    Returns False if the configured quota is exhausted.
-    """
+    if not provider.strip() or not endpoint.strip():
+        raise ValueError("Provider and endpoint are required")
+
     if request_limit is not None and request_limit < 0:
         raise ValueError("request_limit cannot be negative")
 
-    today = date.today()
+    cost = Decimal(str(estimated_cost))
+
+    if not cost.is_finite() or cost < 0:
+        raise ValueError("estimated_cost must be finite and nonnegative")
+
+    today = datetime.now(timezone.utc).date()
     period_start = today.replace(day=1)
 
-    # Calculate the final day of the current calendar month.
     if today.month == 12:
-        next_month = date(today.year + 1, 1, 1)
+        next_month = today.replace(
+            year=today.year + 1,
+            month=1,
+            day=1,
+        )
     else:
-        next_month = date(today.year, today.month + 1, 1)
+        next_month = today.replace(
+            month=today.month + 1,
+            day=1,
+        )
 
-    period_end = date.fromordinal(next_month.toordinal() - 1)
+    period_end = next_month - timedelta(days=1)
 
     supabase = get_supabase_client()
 
@@ -40,7 +51,7 @@ def consume_quota(
             "p_period_start": period_start.isoformat(),
             "p_period_end": period_end.isoformat(),
             "p_request_limit": request_limit,
-            "p_estimated_cost": float(estimated_cost),
+            "p_estimated_cost": float(cost),
         },
     ).execute()
 
