@@ -1,6 +1,7 @@
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from typing import Any
 
 from app.database.client import get_supabase_client
 
@@ -56,3 +57,21 @@ def consume_quota(
     ).execute()
 
     return bool(response.data)
+
+
+def get_quota_usage(
+    supabase: Any | None = None,
+    *,
+    period_start: date | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch provider quota usage records for the active or specified UTC month."""
+    client = supabase or get_supabase_client()
+    target_start = period_start or datetime.now(timezone.utc).date().replace(day=1)
+    response = (
+        client.table("provider_usage")
+        .select("*")
+        .eq("period_start", target_start.isoformat())
+        .order("provider")
+        .execute()
+    )
+    return response.data or []
