@@ -76,7 +76,15 @@ class AlertAgent(BaseAgent):
         if isinstance(upstream_transit, Mapping) and "feasible_deals" in upstream_transit:
             deals = upstream_transit["feasible_deals"]
             upstream_dry = bool(upstream_transit.get("dry_run", False))
-            return (deals if isinstance(deals, list) else None), upstream_dry
+            if not isinstance(deals, list):
+                return None, upstream_dry
+            if isinstance(context.data.get("deal"), Mapping):
+                deals = [
+                    d
+                    for d in deals
+                    if isinstance(d, Mapping) and d.get("qualified") is True
+                ]
+            return deals, upstream_dry
 
         upstream_deal = context.data.get("deal")
         if isinstance(upstream_deal, Mapping) and "qualified_deals" in upstream_deal:
