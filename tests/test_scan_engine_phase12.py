@@ -200,7 +200,19 @@ def test_scan_run_repository_prevents_overlap_and_clears_stale_runs():
     assert stale_row["status"] == "failed"
 
 
-def test_run_agent_scan_dry_run_and_overlap_guard():
+def test_run_agent_scan_dry_run_and_overlap_guard(monkeypatch):
+    from dataclasses import replace
+    from app.services import scan_engine
+
+    monkeypatch.setattr(
+        scan_engine,
+        "settings",
+        replace(
+            scan_engine.settings,
+            enable_live_providers=False,
+            enable_live_alerts=False,
+        ),
+    )
     db = FullFakeSupabase(build_tables())
     result = run_agent_scan(
         live_providers=True,  # Blocked by ENABLE_LIVE_PROVIDERS=false kill switch!

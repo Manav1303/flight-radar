@@ -21,7 +21,7 @@ class HttpExchangeRateProvider:
     def __init__(
         self,
         *,
-        base_url: str = "https://api.frankfurter.app/latest",
+        base_url: str = "https://api.frankfurter.dev/v1/latest",
         source_name: str = "frankfurter_ecb",
         live_enabled: bool = False,
         cache_ttl_minutes: int = 360,
@@ -34,7 +34,10 @@ class HttpExchangeRateProvider:
         self.cache_ttl_minutes = cache_ttl_minutes
         self.timeout_seconds = timeout_seconds
         self._owns_client = http_client is None
-        self._client = http_client or httpx.Client(timeout=timeout_seconds)
+        self._client = http_client or httpx.Client(
+            timeout=timeout_seconds,
+            follow_redirects=True,
+        )
         self._cache: dict[tuple[str, str], ExchangeRateQuote] = {}
 
     def close(self) -> None:
@@ -59,6 +62,7 @@ class HttpExchangeRateProvider:
                 self.base_url,
                 params={"from": base, "to": target},
                 timeout=self.timeout_seconds,
+                follow_redirects=True,
             )
         except httpx.HTTPError as exc:
             raise ExchangeRateFeedError(
