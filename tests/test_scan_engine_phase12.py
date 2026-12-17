@@ -346,3 +346,31 @@ def test_worker_cli_estimate_only_and_exit_codes(capsys):
         scan_runner=lambda **_kw: {"scan_id": "s2", "status": "failed", "error": "boom"},
     )
     assert exit_fail == 1
+
+    captured_kwargs = {}
+
+    def capture_runner(**kwargs):
+        captured_kwargs.update(kwargs)
+        return {"scan_id": "s3", "status": "completed"}
+
+    exit_targeted = worker_main(
+        [
+            "--mode",
+            "dry",
+            "--origin",
+            "yyz",
+            "--destination",
+            "bom",
+            "--departure-date",
+            "2027-02-10",
+            "--return-date",
+            "2027-02-24",
+            "--max-price-inr",
+            "42000",
+        ],
+        scan_runner=capture_runner,
+    )
+    assert exit_targeted == 0
+    assert captured_kwargs["route_request"]["routes"][0]["origin_code"] == "YYZ"
+    assert captured_kwargs["route_request"]["routes"][0]["destination_code"] == "BOM"
+    assert captured_kwargs["deal_request"]["thresholds"]["opportunity_threshold"] == 42000.0

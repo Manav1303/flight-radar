@@ -2,8 +2,8 @@ name: Flight Radar Scheduled Scan
 
 on:
   schedule:
-    # Conservative initial schedule: once daily at 06:15 UTC
-    - cron: "15 6 * * *"
+    # Hourly check at minute 15 UTC (respects IgnAv 1,000/mo free tier at max_searches=1)
+    - cron: "15 * * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -14,10 +14,25 @@ on:
         options:
           - dry
           - live
+      origin:
+        description: "Optional 3-letter origin IATA (e.g. YYZ)"
+        required: false
+        default: ""
+        type: string
+      destination:
+        description: "Optional 3-letter destination IATA (e.g. DEL)"
+        required: false
+        default: ""
+        type: string
+      max_price_inr:
+        description: "Optional alert threshold in INR (e.g. 45000)"
+        required: false
+        default: ""
+        type: string
       max_searches:
         description: "Maximum searches per scan"
         required: false
-        default: "10"
+        default: "1"
         type: string
 
 concurrency:
@@ -43,7 +58,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run worker (dry run by default)
+      - name: Run worker
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -52,7 +67,21 @@ jobs:
           IGNAV_MONTHLY_LIMIT: ${{ vars.IGNAV_MONTHLY_LIMIT || '1000' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          ENABLE_LIVE_PROVIDERS: ${{ inputs.mode == 'live' && vars.ENABLE_LIVE_PROVIDERS == 'true' && 'true' || 'false' }}
-          ENABLE_LIVE_ALERTS: "false"
+          ENABLE_LIVE_PROVIDERS: ${{ (inputs.mode == 'live' || github.event_name == 'schedule') && vars.ENABLE_LIVE_PROVIDERS == 'true' && 'true' || 'false' }}
+          ENABLE_LIVE_ALERTS: ${{ vars.ENABLE_LIVE_ALERTS == 'true' && 'true' || 'false' }}
         run: |
-          python -m app.worker --mode "${{ inputs.mode || 'dry' }}" --max-searches "${{ inputs.max_searches || '10' }}"
+          MODE="${{ inputs.mode || (vars.ENABLE_LIVE_PROVIDERS == 'true' && 'live' || 'dry') }}"
+          ARGS="--mode $MODE --max-searches ${{ inputs.max_searches || vars.SCHEDULER_MAX_SEARCHES || '1' }}"
+          ORIGIN="${{ inputs.origin || vars.SCHEDULER_ORIGIN }}"
+          DEST="${{ inputs.destination || vars.SCHEDULER_DESTINATION }}"
+          MAX_PRICE="${{ inputs.max_price_inr || vars.SCHEDULER_MAX_PRICE_INR }}"
+          if [ -n "$ORIGIN" ] && [ -n "$DEST" ]; then
+            ARGS="$ARGS --origin $ORIGIN --destination $DEST"
+          fi
+          if [ -n "$MAX_PRICE" ]; then
+            ARGS="$ARGS --max-price-inr $MAX_PRICE"
+          fi
+          if [ "$ENABLE_LIVE_ALERTS" = "true" ]; then
+            ARGS="$ARGS --allow-live-alerts"
+          fi
+          python -m app.worker $ARGS

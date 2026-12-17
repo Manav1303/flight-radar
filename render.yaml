@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: flight-radar
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.dashboard_server
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ENABLE_LIVE_PROVIDERS
+        value: "false"
+      - key: ENABLE_LIVE_ALERTS
+        value: "false"
+      - key: ENABLE_HOURLY_SCHEDULER
+        value: "true"
+      - key: SCHEDULER_INTERVAL_MINUTES
+        value: "60"
+      - key: SCHEDULER_ORIGIN
+        value: "YYZ"
+      - key: SCHEDULER_DESTINATION
+        value: "DEL"
+      - key: SCHEDULER_DEPARTURE_DATE
+        value: "2027-02-10"
+      - key: SCHEDULER_RETURN_DATE
+        value: "2027-02-24"
+      - key: SCHEDULER_MAX_PRICE_INR
+        value: "45000"
+      - key: SCHEDULER_MAX_SEARCHES
+        value: "1"
+      - key: IGNAV_MONTHLY_LIMIT
+        value: "1000"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: IGNAV_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false

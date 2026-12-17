@@ -43,6 +43,36 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print projected monthly query/cost envelope and exit.",
     )
+    parser.add_argument(
+        "--origin",
+        type=str,
+        default=None,
+        help="Optional 3-letter origin IATA code to override flight_routes.",
+    )
+    parser.add_argument(
+        "--destination",
+        type=str,
+        default=None,
+        help="Optional 3-letter destination IATA code to override flight_routes.",
+    )
+    parser.add_argument(
+        "--departure-date",
+        type=str,
+        default="2027-02-10",
+        help="Departure date (YYYY-MM-DD) when --origin and --destination are set.",
+    )
+    parser.add_argument(
+        "--return-date",
+        type=str,
+        default="2027-02-24",
+        help="Return date (YYYY-MM-DD) when --origin and --destination are set.",
+    )
+    parser.add_argument(
+        "--max-price-inr",
+        type=float,
+        default=None,
+        help="Optional opportunity price threshold in INR (strong threshold = 88%).",
+    )
     return parser
 
 
@@ -76,12 +106,61 @@ def main(argv: list[str] | None = None, *, scan_runner=run_agent_scan) -> int:
             "Live mode requested but ENABLE_LIVE_PROVIDERS is false; running dry scan."
         )
 
-    result = scan_runner(
-        live_providers=live_requested,
-        live_alerts=args.allow_live_alerts,
-        max_searches_per_scan=args.max_searches,
-        scans_per_day=args.scans_per_day,
-    )
+    from datetime import date
+
+    route_request = None
+    if args.origin or args.destination:
+        if not (args.origin and args.destination):
+            print("ERROR: --origin and --destination must be provided together", file=sys.stderr)
+            return 1
+        dep_dt = date.fromisoformat(args.departure_date)
+        ret_dt = date.fromisoformat(args.return_date)
+        if ret_dt < dep_dt:
+            print("ERROR: --return-date cannot be earlier than --departure-date", file=sys.stderr)
+            return 1
+        trip_days = max(1, (ret_dt - dep_dt).days)
+        route_request = {
+            "routes": [
+                {
+                    "origin_code": args.origin.strip().upper(),
+                    "destination_code": args.destination.strip().upper(),
+                    "active": True,
+                    "cabin": "ECONOMY",
+                    "trip_type": "ROUND_TRIP",
+                    "date_start": args.departure_date,
+                    "date_end": args.return_date,
+                    "min_trip_days": trip_days,
+                    "max_trip_days": trip_days,
+                    "passengers": 1,
+                }
+            ]
+        }
+
+    deal_request = None
+    if args.max_price_inr is not None:
+        if args.max_price_inr <= 0:
+            print("ERROR: --max-price-inr must be positive", file=sys.stderr)
+            return 1
+        deal_request = {
+            "thresholds": {
+                "target_currency": "INR",
+                "strong_threshold": round(args.max_price_inr * 0.88, 2),
+                "opportunity_threshold": args.max_price_inr,
+            }
+        }
+
+    scan_kwargs: dict = {
+        "live_providers": live_requested,
+        "live_alerts": args.allow_live_alerts,
+        "max_searches_per_scan": args.max_searches,
+        "scans_per_day": args.scans_per_day,
+    }
+    if route_request is not None:
+        scan_kwargs["route_request"] = route_request
+    if deal_request is not None:
+        scan_kwargs["deal_request"] = deal_request
+
+    result = scan_runner(**scan_kwargs)
 
     logger.info(
         "scan_finished scan_id=%s status=%s routes=%s searches=%s fares=%s",

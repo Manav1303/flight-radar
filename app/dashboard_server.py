@@ -3,8 +3,11 @@ from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 import os
 from pathlib import Path
+import threading
+import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -1012,17 +1015,117 @@ def make_handler(
     return DashboardHandler
 
 
+def _background_scheduler_loop(
+    stop_event: threading.Event,
+    *,
+    interval_minutes: int,
+    origin: str | None,
+    destination: str | None,
+    departure_date: str,
+    return_date: str,
+    max_price_inr: float,
+    max_searches: int,
+) -> None:
+    """Periodically run the 9-agent scan pipeline inside the cloud service."""
+    from app.services.scan_engine import run_agent_scan
+
+    log = logging.getLogger("flight_radar.scheduler")
+    interval_seconds = max(60, interval_minutes * 60)
+
+    while not stop_event.is_set():
+        try:
+            route_req = None
+            if origin and destination:
+                dep_dt = date.fromisoformat(departure_date)
+                ret_dt = date.fromisoformat(return_date)
+                trip_days = max(1, (ret_dt - dep_dt).days)
+                route_req = {
+                    "routes": [
+                        {
+                            "origin_code": origin.upper(),
+                            "destination_code": destination.upper(),
+                            "active": True,
+                            "cabin": "ECONOMY",
+                            "trip_type": "ROUND_TRIP",
+                            "date_start": departure_date,
+                            "date_end": return_date,
+                            "min_trip_days": trip_days,
+                            "max_trip_days": trip_days,
+                            "passengers": 1,
+                        }
+                    ]
+                }
+
+            res = run_agent_scan(
+                live_providers=settings.enable_live_providers,
+                live_alerts=settings.enable_live_alerts,
+                max_searches_per_scan=max_searches,
+                scans_per_day=max(1, round(1440 / interval_minutes)),
+                route_request=route_req,
+                deal_request={
+                    "thresholds": {
+                        "target_currency": "INR",
+                        "strong_threshold": round(max_price_inr * 0.88, 2),
+                        "opportunity_threshold": max_price_inr,
+                    }
+                },
+            )
+            log.info(
+                "scheduled_scan status=%s scan_id=%s fares=%s",
+                res.get("status"),
+                res.get("scan_id", res.get("active_scan_id")),
+                res.get("fares_found", 0),
+            )
+        except Exception as exc:
+            log.exception("scheduled_scan failed: %s", exc)
+
+        stop_event.wait(interval_seconds)
+
+
 def run_server(host: str = "127.0.0.1", port: int = 8080) -> None:
     server = ThreadingHTTPServer((host, port), make_handler())
+    stop_event = threading.Event()
+    scheduler_thread: threading.Thread | None = None
+
+    if os.getenv("ENABLE_HOURLY_SCHEDULER", "false").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        interval_min = int(os.getenv("SCHEDULER_INTERVAL_MINUTES", "60"))
+        scheduler_thread = threading.Thread(
+            target=_background_scheduler_loop,
+            kwargs={
+                "stop_event": stop_event,
+                "interval_minutes": interval_min,
+                "origin": os.getenv("SCHEDULER_ORIGIN") or None,
+                "destination": os.getenv("SCHEDULER_DESTINATION") or None,
+                "departure_date": os.getenv("SCHEDULER_DEPARTURE_DATE", "2027-02-10"),
+                "return_date": os.getenv("SCHEDULER_RETURN_DATE", "2027-02-24"),
+                "max_price_inr": float(os.getenv("SCHEDULER_MAX_PRICE_INR", "45000")),
+                "max_searches": int(os.getenv("SCHEDULER_MAX_SEARCHES", "1")),
+            },
+            daemon=True,
+        )
+        scheduler_thread.start()
+        print(f"Background scheduler active (every {interval_min} min)")
+
     print(f"Flight Radar Dashboard running at http://{host}:{port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop_event.set()
         server.server_close()
 
 
 if __name__ == "__main__":
-    port = int(os.getenv("DASHBOARD_PORT", "8080"))
-    run_server(port=port)
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    host = os.getenv("DASHBOARD_HOST") or ("0.0.0.0" if os.getenv("PORT") else "127.0.0.1")
+    port = int(os.getenv("PORT") or os.getenv("DASHBOARD_PORT", "8080"))
+    run_server(host=host, port=port)
