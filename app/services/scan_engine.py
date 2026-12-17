@@ -33,6 +33,7 @@ from app.provider_manager import (
 from app.providers.ignav import IgnAvAdapter
 from app.services.cost_estimator import estimate_scan_cost
 from app.services.currency import ExchangeRateQuote
+from app.services.fx_feed import HttpExchangeRateProvider
 
 
 def run_dry_scan() -> dict:
@@ -217,6 +218,11 @@ def run_agent_scan(
         live_enabled=effective_live_alerts
     )
     active_usage_loader = usage_loader or (lambda: get_quota_usage(supabase=client))
+    active_rate_lookup = rate_lookup or (
+        HttpExchangeRateProvider(live_enabled=True).get_rate
+        if effective_live_providers
+        else None
+    )
 
     quality_agent = QualityAgent(
         event_bus=bus,
@@ -243,7 +249,7 @@ def run_agent_scan(
     registry.register(
         DealAgent(
             observation_repository=obs_repo,
-            rate_lookup=rate_lookup,
+            rate_lookup=active_rate_lookup,
             event_bus=bus,
         )
     )
