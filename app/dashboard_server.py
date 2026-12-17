@@ -114,6 +114,8 @@ def execute_dashboard_scan(
 
     dep_dt = date.fromisoformat(departure_date)
     ret_dt = date.fromisoformat(return_date)
+    if ret_dt < dep_dt:
+        raise ValueError("return_date cannot be earlier than departure_date")
     trip_days = max(1, (ret_dt - dep_dt).days)
 
     client = supabase or get_supabase_client()
@@ -181,6 +183,15 @@ def execute_dashboard_scan(
     obs_repo = FareObservationRepository(supabase=client)
     alert_repo = AlertRepository(supabase=client)
 
+    matched_route_id: str | None = None
+    for row in route_repo.get_active_routes():
+        if (
+            str(row.get("origin_code", "")).upper() == origin
+            and str(row.get("destination_code", "")).upper() == destination
+        ):
+            matched_route_id = str(row["id"]) if row.get("id") else None
+            break
+
     active_pm = provider_manager or (
         _build_default_live_provider_manager()
         if effective_live_providers
@@ -243,7 +254,7 @@ def execute_dashboard_scan(
             "route_request": {
                 "routes": [
                     {
-                        "id": f"dash-{origin}-{destination}",
+                        **({"id": matched_route_id} if matched_route_id else {}),
                         "origin_code": origin,
                         "destination_code": destination,
                         "active": True,

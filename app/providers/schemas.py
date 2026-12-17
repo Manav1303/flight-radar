@@ -3,6 +3,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 import re
 from typing import Any
+from uuid import UUID
 
 IATA_PATTERN = re.compile(r"^[A-Z]{3}$")
 CURRENCY_PATTERN = re.compile(r"^[A-Z]{3}$")
@@ -170,9 +171,16 @@ class NormalizedFareOffer:
         route_id: str | None = None,
     ) -> dict[str, Any]:
         """Map offer to the ``fare_observations`` table schema."""
+        valid_route_id: str | None = None
+        if route_id is not None:
+            try:
+                valid_route_id = str(UUID(str(route_id)))
+            except ValueError:
+                valid_route_id = None
+
         return {
             "scan_id": scan_id,
-            "route_id": route_id,
+            "route_id": valid_route_id,
             "provider": self.provider,
             "provider_offer_id": self.provider_offer_id,
             "origin_code": self.origin_code,

@@ -159,6 +159,18 @@ def test_dashboard_http_endpoints():
 
         r_bad = httpx.post(f"{base}/api/scan", json={"max_price_inr": -10})
         assert r_bad.status_code == 400
+
+        r_bad_dates = httpx.post(
+            f"{base}/api/scan",
+            json={
+                "origin": "YYZ",
+                "destination": "DEL",
+                "departure_date": "2027-03-10",
+                "return_date": "2027-03-01",
+                "max_price_inr": 45000,
+            },
+        )
+        assert r_bad_dates.status_code == 400
     finally:
         server.shutdown()
         server.server_close()

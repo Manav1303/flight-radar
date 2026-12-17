@@ -57,7 +57,7 @@ def sample_route_tasks() -> list[dict]:
             "max_trip_days": 14,
             "passengers": 1,
             "cabin": "ECONOMY",
-            "source_route_ids": ["route-yyz-del"],
+            "source_route_ids": ["11111111-1111-1111-1111-111111111111"],
         }
     ]
 
@@ -150,7 +150,7 @@ def test_fare_agent_live_mode_normalizes_deduplicates_and_persists_observations(
     persisted = obs_db.tables["fare_observations"]
     assert len(persisted) == 1
     assert persisted[0]["scan_id"] == "scan-live-1"
-    assert persisted[0]["route_id"] == "route-yyz-del"
+    assert persisted[0]["route_id"] == "11111111-1111-1111-1111-111111111111"
     assert persisted[0]["booking_url"] is None
     assert persisted[0]["total_price"] == 39450.50
 
