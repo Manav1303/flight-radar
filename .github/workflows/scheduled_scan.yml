@@ -47,9 +47,9 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          AMADEUS_API_KEY: ${{ secrets.AMADEUS_API_KEY }}
-          AMADEUS_API_SECRET: ${{ secrets.AMADEUS_API_SECRET }}
-          AMADEUS_ENV: ${{ vars.AMADEUS_ENV || 'test' }}
+          IGNAV_API_KEY: ${{ secrets.IGNAV_API_KEY }}
+          IGNAV_BASE_URL: ${{ vars.IGNAV_BASE_URL }}
+          IGNAV_MONTHLY_LIMIT: ${{ vars.IGNAV_MONTHLY_LIMIT || '1000' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           ENABLE_LIVE_PROVIDERS: ${{ inputs.mode == 'live' && vars.ENABLE_LIVE_PROVIDERS == 'true' && 'true' || 'false' }}

@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None, *, scan_runner=run_agent_scan) -> int:
         envelope = estimate_scan_cost(
             searches_per_scan=args.max_searches,
             scans_per_day=args.scans_per_day,
-            monthly_quota_limit=settings.amadeus_monthly_limit,
+            monthly_quota_limit=settings.ignav_monthly_limit,
             cost_per_search=Decimal(settings.estimated_cost_per_search),
         )
         print(json.dumps(envelope.to_dict(), indent=2))

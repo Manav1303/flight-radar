@@ -143,6 +143,19 @@ def create_provider_manager() -> ProviderManager:
 
     manager.register(
         Provider(
+            name="IgnAv",
+            supported_tasks={
+                TaskType.FARE_SEARCH,
+            },
+            endpoint_by_task={
+                TaskType.FARE_SEARCH: "flight_search",
+            },
+            enabled=False,
+        )
+    )
+
+    manager.register(
+        Provider(
             name="Amadeus",
             supported_tasks={
                 TaskType.FARE_SEARCH,

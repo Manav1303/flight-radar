@@ -30,7 +30,7 @@ from app.provider_manager import (
     TaskType,
     create_provider_manager,
 )
-from app.providers.amadeus import AmadeusAdapter
+from app.providers.ignav import IgnAvAdapter
 from app.services.cost_estimator import estimate_scan_cost
 from app.services.currency import ExchangeRateQuote
 
@@ -114,17 +114,16 @@ def _build_default_live_provider_manager() -> ProviderManager:
     manager = ProviderManager()
     manager.register(
         Provider(
-            name="Amadeus",
-            supported_tasks={TaskType.FARE_SEARCH, TaskType.FARE_PRICE},
+            name="IgnAv",
+            supported_tasks={TaskType.FARE_SEARCH},
             endpoint_by_task={
-                TaskType.FARE_SEARCH: "flight_offers_search",
-                TaskType.FARE_PRICE: "flight_offers_price",
+                TaskType.FARE_SEARCH: "flight_search",
             },
-            monthly_limits={TaskType.FARE_SEARCH: settings.amadeus_monthly_limit},
+            monthly_limits={TaskType.FARE_SEARCH: settings.ignav_monthly_limit},
             enabled=True,
         )
     )
-    manager.register_adapter(AmadeusAdapter(live_enabled=True))
+    manager.register_adapter(IgnAvAdapter(live_enabled=True))
     return manager
 
 
@@ -173,7 +172,7 @@ def run_agent_scan(
     cost_envelope = estimate_scan_cost(
         searches_per_scan=search_cap if effective_live_providers else 0,
         scans_per_day=scans_per_day,
-        monthly_quota_limit=settings.amadeus_monthly_limit,
+        monthly_quota_limit=settings.ignav_monthly_limit,
         cost_per_search=Decimal(settings.estimated_cost_per_search),
     ).to_dict()
 
