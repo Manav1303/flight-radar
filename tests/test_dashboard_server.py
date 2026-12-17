@@ -138,6 +138,11 @@ def test_dashboard_http_endpoints():
         assert r_state.status_code == 200
         assert r_state.json()["active_routes"][0]["origin_code"] == "YYZ"
 
+        r_airports = httpx.get(f"{base}/api/airports?q=tor")
+        assert r_airports.status_code == 200
+        iatas = [a["iata_code"] for a in r_airports.json()["airports"]]
+        assert "YYZ" in iatas
+
         r_scan = httpx.post(
             f"{base}/api/scan",
             json={

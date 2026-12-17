@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from app.agents.airport_agent import AirportAgent
 from app.agents.alert_agent import AlertAgent
@@ -429,12 +429,18 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
     <section class="panel rounded-lg p-3.5">
       <form id="scanForm" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 items-end">
         <div>
-          <label class="block text-[10px] mono text-slate-400 mb-1">FROM AIRPORT</label>
-          <input id="fOrigin" type="text" maxlength="3" value="YYZ" class="w-full px-2.5 py-1.5 rounded bg-[#070c16] border border-slate-700 text-sm mono uppercase focus:outline-none focus:border-sky-400" required />
+          <label class="block text-[10px] mono text-slate-400 mb-1">FROM AIRPORT (WORLDWIDE)</label>
+          <div class="relative">
+            <input id="fOrigin" type="text" autocomplete="off" value="YYZ" placeholder="IATA, city, or airport..." class="w-full px-2.5 py-1.5 rounded bg-[#070c16] border border-slate-700 text-sm mono uppercase focus:outline-none focus:border-sky-400" required />
+            <div id="originDropdown" class="hidden absolute z-50 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-lg bg-[#0b1220] border border-sky-400/40 shadow-2xl text-xs mono"></div>
+          </div>
         </div>
         <div>
-          <label class="block text-[10px] mono text-slate-400 mb-1">TO AIRPORT</label>
-          <input id="fDest" type="text" maxlength="3" value="DEL" class="w-full px-2.5 py-1.5 rounded bg-[#070c16] border border-slate-700 text-sm mono uppercase focus:outline-none focus:border-sky-400" required />
+          <label class="block text-[10px] mono text-slate-400 mb-1">TO AIRPORT (WORLDWIDE)</label>
+          <div class="relative">
+            <input id="fDest" type="text" autocomplete="off" value="DEL" placeholder="IATA, city, or airport..." class="w-full px-2.5 py-1.5 rounded bg-[#070c16] border border-slate-700 text-sm mono uppercase focus:outline-none focus:border-sky-400" required />
+            <div id="destDropdown" class="hidden absolute z-50 left-0 right-0 mt-1 max-h-60 overflow-y-auto rounded-lg bg-[#0b1220] border border-sky-400/40 shadow-2xl text-xs mono"></div>
+          </div>
         </div>
         <div>
           <label class="block text-[10px] mono text-slate-400 mb-1">DEPARTURE</label>
@@ -782,8 +788,8 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       document.getElementById("bigPrice").textContent = `₹${ceiling.toLocaleString()}`;
 
       const body = {
-        origin: document.getElementById("fOrigin").value,
-        destination: document.getElementById("fDest").value,
+        origin: document.getElementById("fOrigin").value.trim().slice(0, 3).toUpperCase(),
+        destination: document.getElementById("fDest").value.trim().slice(0, 3).toUpperCase(),
         departure_date: document.getElementById("fDep").value,
         return_date: document.getElementById("fRet").value,
         max_price_inr: ceiling,
@@ -848,6 +854,60 @@ DASHBOARD_HTML = r"""<!DOCTYPE html>
       }
     });
 
+    function setupAirportAutocomplete(inputId, dropdownId) {
+      const input = document.getElementById(inputId);
+      const dropdown = document.getElementById(dropdownId);
+      let debounceTimer = null;
+
+      async function fetchSuggestions(query) {
+        try {
+          const res = await fetch(`/api/airports?q=${encodeURIComponent(query)}&limit=15`);
+          const data = await res.json();
+          const items = data.airports || [];
+          if (!items.length) {
+            dropdown.innerHTML = `<div class="px-3 py-2 text-slate-400">No matching airports found</div>`;
+            dropdown.classList.remove("hidden");
+            return;
+          }
+          dropdown.innerHTML = items.map(a => {
+            const city = a.municipality ? `${a.municipality}, ` : "";
+            const country = a.country_code || "";
+            return `
+              <button type="button" data-iata="${a.iata_code}" class="w-full text-left px-3 py-2 hover:bg-sky-500/20 border-b border-slate-800/80 last:border-0 flex items-center justify-between gap-2 cursor-pointer">
+                <div class="min-w-0">
+                  <span class="font-bold text-sky-300">${a.iata_code}</span>
+                  <span class="text-slate-200"> — ${a.name}</span>
+                  <div class="text-[10px] text-slate-400 truncate">${city}${country}</div>
+                </div>
+                <span class="text-[10px] text-slate-500 shrink-0">${(a.airport_type || "").replace("_airport", "")}</span>
+              </button>
+            `;
+          }).join("");
+          dropdown.classList.remove("hidden");
+          dropdown.querySelectorAll("button[data-iata]").forEach(btn => {
+            btn.addEventListener("mousedown", (e) => {
+              e.preventDefault();
+              input.value = btn.dataset.iata;
+              dropdown.classList.add("hidden");
+            });
+          });
+        } catch (_err) {
+          dropdown.classList.add("hidden");
+        }
+      }
+
+      input.addEventListener("focus", () => fetchSuggestions(input.value.trim()));
+      input.addEventListener("input", () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => fetchSuggestions(input.value.trim()), 150);
+      });
+      input.addEventListener("blur", () => {
+        setTimeout(() => dropdown.classList.add("hidden"), 150);
+      });
+    }
+
+    setupAirportAutocomplete("fOrigin", "originDropdown");
+    setupAirportAutocomplete("fDest", "destDropdown");
     loadInitialState();
   </script>
 </body>
@@ -884,6 +944,25 @@ def make_handler(
                 try:
                     state = load_dashboard_state(supabase=supabase_factory())
                     self._send_json(HTTPStatus.OK, state)
+                except Exception as exc:
+                    self._send_json(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        {"error": str(exc)},
+                    )
+                return
+
+            if parsed.path == "/api/airports":
+                try:
+                    qs = parse_qs(parsed.query)
+                    query = (qs.get("q") or [""])[0]
+                    limit_raw = (qs.get("limit") or ["15"])[0]
+                    limit = max(1, min(30, int(limit_raw)))
+                    airports = AirportRepository(supabase=supabase_factory()).search_airports(
+                        query, limit=limit
+                    )
+                    self._send_json(HTTPStatus.OK, {"airports": airports})
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 except Exception as exc:
                     self._send_json(
                         HTTPStatus.INTERNAL_SERVER_ERROR,

@@ -204,3 +204,73 @@ class AirportRepository:
             .execute()
         )
         return response.data or []
+
+    def search_airports(
+        self,
+        query: str,
+        *,
+        limit: int = 15,
+    ) -> list[dict[str, Any]]:
+        """
+        Search airports worldwide by IATA code, name, or municipality.
+
+        Returns IATA-coded commercial/scheduled airports ordered with exact IATA
+        prefix matches first.
+        """
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("limit must be a positive integer")
+
+        cleaned = query.strip()
+        if not cleaned:
+            response = (
+                self.supabase.table("airports")
+                .select("source_record_id,iata_code,name,municipality,country_code,airport_type")
+                .not_.is_("iata_code", "null")
+                .eq("scheduled_service", True)
+                .eq("airport_type", "large_airport")
+                .order("iata_code")
+                .limit(limit)
+                .execute()
+            )
+            return response.data or []
+
+        safe_q = cleaned.replace(",", " ").replace("%", "").strip()
+        upper_q = safe_q.upper()
+        pattern = f"%{safe_q}%"
+        fetch_limit = min(50, limit * 3)
+
+        response = (
+            self.supabase.table("airports")
+            .select("source_record_id,iata_code,name,municipality,country_code,airport_type")
+            .not_.is_("iata_code", "null")
+            .or_(
+                f"iata_code.ilike.{pattern},name.ilike.{pattern},municipality.ilike.{pattern}"
+            )
+            .limit(fetch_limit)
+            .execute()
+        )
+        rows = response.data or []
+
+        def _rank(row: dict[str, Any]) -> tuple[int, int, str]:
+            iata = str(row.get("iata_code") or "").upper()
+            atype = str(row.get("airport_type") or "")
+            if iata == upper_q:
+                match_tier = 0
+            elif iata.startswith(upper_q):
+                match_tier = 1
+            elif upper_q in str(row.get("municipality") or "").upper():
+                match_tier = 2
+            else:
+                match_tier = 3
+
+            type_tier = (
+                0
+                if atype == "large_airport"
+                else 1
+                if atype == "medium_airport"
+                else 2
+            )
+            return (match_tier, type_tier, iata)
+
+        rows.sort(key=_rank)
+        return rows[:limit]

@@ -33,6 +33,12 @@ class FullFakeTable:
         self._order_desc: bool = False
         self._limit: int | None = None
         self._range: tuple[int, int] | None = None
+        self._negate_next = False
+
+    @property
+    def not_(self) -> "FullFakeTable":
+        self._negate_next = True
+        return self
 
     def select(self, *_args: Any) -> "FullFakeTable":
         self._op = "select"
@@ -70,6 +76,16 @@ class FullFakeTable:
         self._filters.append(("in", col, set(vals)))
         return self
 
+    def is_(self, col: str, val: Any) -> "FullFakeTable":
+        op = "is_not" if self._negate_next else "is"
+        self._negate_next = False
+        self._filters.append((op, col, None if val == "null" else val))
+        return self
+
+    def or_(self, expr: str) -> "FullFakeTable":
+        self._filters.append(("or_ilike", "", expr))
+        return self
+
     def order(self, col: str, *, desc: bool = False) -> "FullFakeTable":
         self._order_col = col
         self._order_desc = desc
@@ -96,6 +112,21 @@ class FullFakeTable:
                 return False
             if op == "in" and val not in target:
                 return False
+            if op == "is" and val is not target:
+                return False
+            if op == "is_not" and val is target:
+                return False
+            if op == "or_ilike":
+                parts = [p.strip() for p in target.split(",") if p.strip()]
+                any_hit = False
+                for part in parts:
+                    col_name, _, pat = part.partition(".ilike.")
+                    needle = pat.strip("%").lower()
+                    if needle in str(row.get(col_name) or "").lower():
+                        any_hit = True
+                        break
+                if not any_hit:
+                    return False
         return True
 
     def execute(self) -> FullFakeResponse:
