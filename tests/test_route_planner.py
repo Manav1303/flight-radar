@@ -35,6 +35,9 @@ def test_normalize_route_config_validates_and_normalizes():
     assert cfg.cabin == "ECONOMY"
     assert cfg.route_id == "route-1"
 
+    return_alias = normalize_route_config(sample_raw_route(trip_type="RETURN"))
+    assert return_alias.trip_type == "ROUND_TRIP"
+
 
 def test_normalize_route_config_rejects_invalid_inputs():
     with pytest.raises(ValueError, match="origin_code"):

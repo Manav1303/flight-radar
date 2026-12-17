@@ -8,6 +8,11 @@ from app.services.date_planner import count_date_pairs
 
 VALID_CABINS = frozenset({"ECONOMY", "PREMIUM_ECONOMY", "BUSINESS", "FIRST"})
 VALID_TRIP_TYPES = frozenset({"ROUND_TRIP", "ONE_WAY"})
+_TRIP_TYPE_ALIASES = {
+    "RETURN": "ROUND_TRIP",
+    "ROUNDTRIP": "ROUND_TRIP",
+    "ONEWAY": "ONE_WAY",
+}
 VALID_ALTERNATE_SOURCES = frozenset(
     {"none", "approved_only", "nearby_candidates", "approved_and_nearby"}
 )
@@ -205,7 +210,8 @@ def normalize_route_config(raw: Mapping[str, Any]) -> MonitoredRouteConfig:
     if cabin not in VALID_CABINS:
         raise ValueError(f"Unsupported cabin: {cabin!r}")
 
-    trip_type = str(raw.get("trip_type", "ROUND_TRIP")).strip().upper()
+    raw_trip_type = str(raw.get("trip_type", "ROUND_TRIP")).strip().upper()
+    trip_type = _TRIP_TYPE_ALIASES.get(raw_trip_type, raw_trip_type)
     if trip_type not in VALID_TRIP_TYPES:
         raise ValueError(f"Unsupported trip_type: {trip_type!r}")
 
